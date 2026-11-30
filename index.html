@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="報銷">
+<meta name="theme-color" content="#111418">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>報銷記錄</title>
+<style>
+:root{--bg:#111418;--card:#1c2128;--line:#2d333b;--fg:#e6edf3;--sub:#8b949e;--acc:#e0782b;--warn:#f0b429;--bad:#f85149;--ok:#3fb950}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,"PingFang TC","Noto Sans TC",sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;border-bottom:1px solid var(--line);font-weight:600;font-size:18px}
+main{padding:12px 14px calc(90px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tab{flex:1;background:none;border:0;color:var(--sub);padding:12px;font-size:15px}.tab.on{color:var(--acc);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.gap{gap:10px}.grow{flex:1}
+.sub{color:var(--sub);font-size:14px}.center{text-align:center}.warn{color:var(--warn)}
+.badge{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--line)}.badge.ok{background:#1f4b8f}.badge.paid{background:#1a5f2d}
+h2{margin:0;font-size:20px}h3{margin:4px 0 10px}.total{font-size:24px;font-weight:700;margin-top:6px;color:var(--acc)}
+.no{display:inline-block;min-width:26px;color:var(--acc);font-weight:700}
+.warnbox{border-color:var(--warn)}.warnbox ul{margin:6px 0 0;padding-left:20px;font-size:14px}
+.btn{background:var(--line);color:var(--fg);border:0;border-radius:10px;padding:11px 14px;font-size:15px;cursor:pointer;display:inline-block;text-align:center}
+.btn.primary{background:var(--acc);color:#fff;font-weight:600}.btn.danger{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+.btn.small{padding:6px 10px;font-size:13px}.btn.wide{width:100%;margin:8px 0}.btn:disabled{opacity:.4}
+.link{background:none;border:0;color:var(--acc);font-size:16px;padding:4px 0}
+label{display:block;font-size:13px;color:var(--sub);margin:8px 0}
+input,select,textarea{width:100%;margin-top:4px;background:#0d1117;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:16px;font-family:inherit}
+input[type=file]{padding:8px}.chk{display:flex;align-items:center;gap:8px;color:var(--fg);font-size:14px}.chk input{width:auto;margin:0}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10;overflow:auto}#modal.on{display:block}
+.sheet{background:var(--card);max-width:640px;margin:calc(env(safe-area-inset-top) + 20px) auto 40px;border-radius:14px;padding:16px}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px}.th{position:relative;width:72px;height:72px}.th img,.pdf{width:72px;height:72px;object-fit:cover;border-radius:8px;background:var(--line);display:flex;align-items:center;justify-content:center;font-size:13px}
+.th button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:11px;border:0;background:var(--bad);color:#fff;font-size:12px}
+.checks{display:flex;flex-wrap:wrap;gap:4px 14px}h4{margin:14px 0 4px;color:var(--acc)}.sigprev img{max-width:220px;background:#fff;border-radius:8px;padding:6px}
+.usdprev{color:var(--acc);font-weight:600;margin:6px 0 10px}
+</style>
+</head>
+<body>
+<header>報銷記錄</header>
+<main id="main"></main>
+<nav><button class="tab on" data-tab="list">報銷單</button><button class="tab" data-tab="settings">設定</button></nav>
+<div id="modal"></div>
+<script src="exceljs.min.js"></script>
+<script src="jszip.min.js"></script>
+<script src="report.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
