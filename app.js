@@ -44,8 +44,10 @@ async function pack(v) { if (v instanceof Blob) return packB(v); if (v && v.blob
 function unpack(v) { if (v && v.__blob) return unpackB(v); if (v && v.blob && v.blob.__blob) return { ...v, blob: unpackB(v.blob) }; return v; }
 const getAll = async s => (await tx(s, 'readonly', st => st.getAll())).map(unpack);
 const get = async (s, k) => unpack(await tx(s, 'readonly', st => st.get(k)));
-const put = async (s, v, k) => { const p = await pack(v); return tx(s, 'readwrite', st => k === undefined ? st.put(p) : st.put(p, k)); };
-const del = (s, k) => tx(s, 'readwrite', st => st.delete(k));
+const SYNC_KEYS = ['settings', 'sigImage'];
+const touched = (s, k) => { if (typeof Sync !== 'undefined' && (s !== 'kv' || SYNC_KEYS.includes(k))) Sync.schedule(); };
+const put = async (s, v, k) => { const p = await pack(v); const r = await tx(s, 'readwrite', st => k === undefined ? st.put(p) : st.put(p, k)); touched(s, k); return r; };
+const del = async (s, k) => { const r = await tx(s, 'readwrite', st => st.delete(k)); touched(s, k); return r; };
 async function itemsOf(rid) { return (await getAll('items')).filter(i => i.reportId === rid); }
 async function settings() { return { ...DEFAULT_SETTINGS, ...((await get('kv', 'settings')) || {}) }; }
 
@@ -317,13 +319,38 @@ async function renderSettings() {
     <button class="btn primary wide" id="s_save">儲存設定</button></div>
     <div class="card"><h3>我的簽名（申請表用）</h3><div id="sigprev" class="sigprev"></div>
     <label class="btn wide">⬆︎ 上傳簽名圖檔（白底黑字）<input type="file" id="sig" accept="image/*" hidden></label><p class="sub">簽名只存在這台裝置，不會放進 GitHub。</p></div>
-    <div class="card"><h3>Dropbox</h3><p class="sub">輸出報銷包或申請表時，在分享選單選「Dropbox」→ 存到「Wen Sheng Chao／報銷」資料夾。要用 Dropbox Sign 送簽時，把申請表存到「報銷／待簽」，再請 Claude 發簽名請求。</p></div>
+    <div class="card"><h3>☁︎ Dropbox 自動備份（私人帳號）</h3><div id="dbxbox"></div></div>
+    <div class="card"><h3>Dropbox（公司）</h3><p class="sub">輸出報銷包或申請表時，在分享選單選「Dropbox」→ 存到「Wen Sheng Chao／報銷」資料夾。要用 Dropbox Sign 送簽時，把申請表存到「報銷／待簽」，再請 Claude 發簽名請求。</p></div>
     <div class="card"><h3>備份／換裝置</h3><p class="sub">資料只存在這台裝置的瀏覽器裡。換手機或要在 Mac 上用時，先備份再匯入。</p>
     <button class="btn wide" id="bk">⬇︎ 備份全部（含收據）</button><label class="btn wide">⬆︎ 匯入備份<input type="file" id="rs" accept=".json,application/json" hidden></label></div>`;
   $('#s_save').onclick = async () => { const o = {}; Object.keys(DEFAULT_SETTINGS).forEach(k => o[k] = $('#s_' + k).value); await put('kv', o, 'settings'); alert('已儲存'); };
   const sp = async () => { const b = await get('kv', 'sigImage'); $('#sigprev').innerHTML = b ? `<img src="${URL.createObjectURL(b)}">` : '<span class="sub">尚未上傳</span>'; }; sp();
   $('#sig').onchange = async e => { const f = e.target.files[0]; if (f) { await put('kv', f, 'sigImage'); sp(); } };
   $('#bk').onclick = backup; $('#rs').onchange = e => restore(e.target.files[0]);
+  dbxBox();
+}
+async function dbxBox() {
+  const b = $('#dbxbox'); if (!b) return;
+  if (await Sync.connected()) {
+    b.innerHTML = `<p class="sub">✅ 已連接。每次儲存後，記錄和收據會自動備份到 Dropbox「應用程式／Vincent Expense Backup」（含每日一份歷史版本和一份可用 Excel 打開的「報銷記錄.csv」）。</p>
+      <button class="btn wide" id="dbx_now">☁︎ 立即備份全部</button><button class="btn wide" id="dbx_rs">⬇︎ 從 Dropbox 還原（換手機時用）</button><button class="btn wide" id="dbx_off">中斷連接</button>`;
+    $('#dbx_now').onclick = () => Sync.run();
+    $('#dbx_rs').onclick = async () => { if (!confirm('從 Dropbox 還原會合併到這台手機的資料（同一筆以 Dropbox 為準），繼續？')) return;
+      try { const d = await Sync.restoreAll(); alert(`還原完成：${(d.reports || []).length} 張報銷單、${(d.items || []).length} 筆、${(d.files || []).length} 張收據`); go({ name: 'list' }); } catch (e) { alert('還原失敗：' + e.message); } };
+    $('#dbx_off').onclick = async () => { if (confirm('中斷後不再自動備份（Dropbox 裡已備份的檔案不會刪除），繼續？')) { await Sync.disconnect(); dbxBox(); } };
+  } else {
+    b.innerHTML = `<p class="sub">連接一次後，每次儲存都會自動備份，不用再按任何東西。</p>
+      <button class="btn primary wide" id="dbx_go">① 連接 Dropbox</button>
+      <p class="sub">在打開的 Dropbox 頁面登入私人帳號 → 按「允許／Allow」→ 複製畫面上的代碼，回到這裡貼上：</p>
+      <input id="dbx_code" placeholder="貼上 Dropbox 給的代碼"><button class="btn wide" id="dbx_ok">② 完成連接</button>`;
+    $('#dbx_go').onclick = () => Sync.connect();
+    $('#dbx_ok').onclick = async () => { const c = $('#dbx_code').value; if (!c.trim()) return alert('請先貼上代碼');
+      try { await Sync.finishConnect(c);
+        if (!(await getAll('reports')).length && await Sync.hasRemote()) {
+          if (confirm('已連接 Dropbox。這台裝置還沒有資料，Dropbox 裡有之前的備份，要現在還原嗎？')) { const d = await Sync.restoreAll(); alert(`還原完成：${(d.reports || []).length} 張報銷單、${(d.items || []).length} 筆、${(d.files || []).length} 張收據`); return go({ name: 'list' }); }
+        } else { alert('已連接 Dropbox，現在開始第一次完整備份。'); Sync.run(); }
+        dbxBox(); } catch (e) { alert('連接失敗：' + e.message + '\n請重新按「① 連接 Dropbox」再試一次。'); } };
+  }
 }
 const b64 = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 async function backup() {
@@ -393,5 +420,5 @@ function modal(html) { $('#modal').innerHTML = `<div class="sheet">${html}</div>
 function closeModal() { $('#modal').classList.remove('on'); $('#modal').innerHTML = ''; }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => go({ name: b.dataset.tab }));
-openDB().then(render);
+openDB().then(() => { render(); if (typeof Sync !== 'undefined') Sync.schedule(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

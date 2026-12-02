@@ -23,3 +23,8 @@
 
 ## v5
 - 「📦 開啟 Box」按鈕：在報銷單頁和記一筆畫面，點了直接開 Box（手機有裝 Box App 會開 App）。每張報銷單可以填這趟的 Box 資料夾連結，直接開到那個資料夾；沒填就開「設定」裡的預設資料夾。
+
+## v6
+- Dropbox 自動備份（私人帳號）：設定 →「☁︎ Dropbox 自動備份」連接一次後，每次儲存都會自動把記錄和收據上傳到 Dropbox「應用程式／Vincent Expense Backup」。內含 expense-data.json（完整資料）、history/（每天一份）、receipts/（收據）、報銷記錄.csv（可用 Excel 打開）。
+- 換手機：在新手機連接同一個 Dropbox，會自動詢問是否還原。
+- 這台裝置沒有資料時不會覆蓋雲端備份。

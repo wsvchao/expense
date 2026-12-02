@@ -44,10 +44,11 @@ input[type=file]{padding:8px}.chk{display:flex;align-items:center;gap:8px;color:
 .vbody{padding:8px;text-align:center}.vbody img,.vbody canvas{display:block;margin:0 auto 8px;background:#fff;border-radius:4px}
 .vnav{position:sticky;bottom:0;display:flex;justify-content:space-between;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(0,0,0,.7)}
 .th{cursor:pointer}.pdf{overflow:hidden}.pdf canvas{width:72px!important;height:auto}.clip{color:var(--acc);cursor:pointer}
+#sync{float:right;font-size:12px;font-weight:400;color:var(--muted)}#sync.ok{color:#5bbf7a}#sync.bad{color:#e5534b}
 </style>
 </head>
 <body>
-<header>報銷記錄</header>
+<header>報銷記錄 <span id="sync"></span></header>
 <main id="main"></main>
 <nav><button class="tab on" data-tab="list">報銷單</button><button class="tab" data-tab="settings">設定</button></nav>
 <div id="modal"></div>
@@ -55,6 +56,7 @@ input[type=file]{padding:8px}.chk{display:flex;align-items:center;gap:8px;color:
 <script src="jszip.min.js"></script>
 <script src="report.js"></script>
 <script src="scan.js"></script>
+<script src="dbx.js"></script>
 <script src="pdf.min.js"></script>
 <script src="app.js"></script>
 </body>
