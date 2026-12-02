@@ -6,7 +6,7 @@ const DEFAULT_SETTINGS = {
   preparedBy: 'Carol Li', approver: 'Rowland S. T. Liu',
   to: 'lcarol@starnovausllc.net, audrey.wang@starnovausllc.net', cc: 'rliu@starnovausllc.net', greeting: 'Carol and Audrey',
   payment: '', signature: 'Vincent Chao | Global Director of Project Management',
-  approverEmail: 'rliu@starnovausllc.net', deploc: 'Puli, Taiwan',
+  approverEmail: 'rliu@starnovausllc.net', deploc: 'Puli, Taiwan', boxUrl: 'https://app.box.com/folder/0',
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -88,6 +88,7 @@ async function renderReport(id) {
       <div class="total">USD ${money(tot)}</div></div>
     ${iss.length ? `<div class="card warnbox"><b>待補（${iss.length}）</b><ul>${iss.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     <button class="btn primary wide" id="add">＋ 記一筆</button>
+    <a class="btn wide" href="${esc(r.boxUrl || (await settings()).boxUrl)}" target="_blank" rel="noopener">📦 開啟 Box${r.boxUrl ? '（這趟的資料夾）' : ''}</a>
     ${its.map((i, k) => `<div class="card item" data-id="${i.id}">
       <div class="row"><span><span class="no">${Report.num2(k + 1)}</span> ${esc(i.desc)}</span><b>USD ${money(Report.usdOf(i))}</b></div>
       <div class="sub">${esc(i.date)} · ${CAT_ZH[i.cat]} · ${curLabel(i.cur)} ${Number(i.amount).toLocaleString('en-US')} · ${i.cur === 'USD' ? '' : i.pay === 'card' ? '刷卡' : '付現'}
@@ -145,13 +146,14 @@ function editReport(r) {
     <label>其他當地交通<input id="f_loth" value="${esc(r.lOth || '')}"></label>
     <label>出差目的（英文，印在申請表上）<textarea id="f_purpose" rows="2" placeholder="Visiting AWS APAC / NRT080 GC">${esc(r.purpose || '')}</textarea></label>
     <label>申請日期<input type="date" id="f_appd" value="${esc(r.appDate || today())}"></label></div>
+    <label>Box 資料夾連結（選填，在 Box 資料夾按「分享 → 複製連結」貼上）<input id="f_boxurl" value="${esc(r.boxUrl || '')}" placeholder="https://app.box.com/folder/..."></label>
     <label>電郵補充說明（選填）<textarea id="f_notes" rows="2" placeholder="例：Please note that some costs cover the expense of Mr. Bin (hotel, meal, train).">${esc(r.notes || '')}</textarea></label>
     <div class="row gap"><button class="btn" id="m_cancel">取消</button><button class="btn primary" id="m_ok">儲存</button></div>`);
   $('#f_type').value = r.type;
   const tb = () => $('#tripbox').style.display = $('#f_type').value === 'trip' ? '' : 'none'; $('#f_type').onchange = tb; tb();
   $('#m_cancel').onclick = closeModal;
   $('#m_ok').onclick = async () => {
-    r.type = $('#f_type').value; r.from = $('#f_from').value; r.to = $('#f_to').value; r.dest = $('#f_dest').value.trim(); r.notes = $('#f_notes').value.trim();
+    r.type = $('#f_type').value; r.from = $('#f_from').value; r.to = $('#f_to').value; r.dest = $('#f_dest').value.trim(); r.notes = $('#f_notes').value.trim(); r.boxUrl = $('#f_boxurl').value.trim();
     Object.assign(r, { depTime: $('#f_dept').value.trim(), retTime: $('#f_rett').value.trim(), deploc: $('#f_deploc').value.trim(), dest1: $('#f_d1').value.trim(), dest2: $('#f_d2').value.trim(), part: $('#f_part').value.trim(), t: [...document.querySelectorAll('input[name=t]:checked')].map(x => x.value), tOth: $('#f_toth').value.trim(), l: [...document.querySelectorAll('input[name=l]:checked')].map(x => x.value), lOth: $('#f_loth').value.trim(), purpose: $('#f_purpose').value.trim(), appDate: $('#f_appd').value });
     if (!r.dest && r.dest1) r.dest = r.dest1.split(',')[0];
     const auto = (r.from || '').replace(/-/g, '') + (r.to && r.to !== r.from ? '-' + (r.to.slice(0, 4) === r.from.slice(0, 4) ? r.to.slice(5).replace('-', '') : r.to.replace(/-/g, '')) : '') + (r.dest ? ' ' + r.dest : '');
@@ -168,6 +170,7 @@ async function editItem(rep, it) {
   let files = []; for (const f of it.receipts || []) { const x = await get('files', f); if (x) files.push(x); }
   modal(`<h3>${isNew ? '記一筆' : '編輯'}</h3>
     <label>📷 收據（可多張）</label><div class="row gap"><button class="btn grow" id="f_scan">📄 掃描文件</button><label class="btn grow">📎 照片／檔案<input type="file" id="f_file" accept="image/*,application/pdf" multiple hidden></label></div>
+    <a class="btn wide" id="f_box" href="#" target="_blank" rel="noopener">📦 開啟 Box 掃描收據</a>
     <div id="thumbs" class="thumbs"></div>
     <label class="chk"><input type="checkbox" id="f_norec" ${it.noReceipt ? 'checked' : ''}> 沒有收據（備註會註明 No receipt）</label>
     <label>日期<input type="date" id="f_date" value="${esc(it.date)}"></label>
@@ -199,6 +202,7 @@ async function editItem(rep, it) {
     const u = Report.usdOf(tmp); $('#prev').textContent = u ? `≈ USD ${money(u)}` : '';
   };
   ['f_cur', 'f_pay', 'f_amt', 'f_usd', 'f_rate'].forEach(i => $('#' + i).oninput = sync); sync();
+  $('#f_box').href = rep.boxUrl || (await settings()).boxUrl;
   $('#f_scan').onclick = () => Scanner.open(f => { files.push({ id: uid(), name: f.name, type: f.type, blob: f }); $('#f_norec').checked = false; thumbs(); });
   $('#f_file').onchange = e => { for (const f of e.target.files) files.push({ id: uid(), name: f.name, type: f.type, blob: f }); thumbs(); e.target.value = ''; };
   $('#getRate').onclick = async () => {
@@ -309,7 +313,7 @@ async function renderSettings() {
   const st = await settings();
   const f = (k, l, ta) => `<label>${l}${ta ? `<textarea id="s_${k}" rows="5">${esc(st[k])}</textarea>` : `<input id="s_${k}" value="${esc(st[k])}">`}</label>`;
   $('#main').innerHTML = `<div class="card"><h3>報銷表資料</h3>${f('name', '姓名')}${f('position', '職稱')}${f('dept', '部門')}${f('manager', '主管')}${f('preparedBy', 'Prepared by')}${f('approver', 'Manager Approval')}</div>
-    <div class="card"><h3>報銷電郵</h3>${f('to', '收件人（逗號分隔）')}${f('cc', '副本')}${f('greeting', '稱呼（Dear …）')}${f('payment', '收款資訊（Zelle／銀行帳戶）', 1)}<p class="sub">收款資訊只存在這台裝置，不會放進 GitHub。</p>${f('signature', '署名', 1)}${f('approverEmail', '簽核主管 Email（Rowland）')}${f('deploc', '預設出發地')}
+    <div class="card"><h3>報銷電郵</h3>${f('to', '收件人（逗號分隔）')}${f('cc', '副本')}${f('greeting', '稱呼（Dear …）')}${f('payment', '收款資訊（Zelle／銀行帳戶）', 1)}<p class="sub">收款資訊只存在這台裝置，不會放進 GitHub。</p>${f('signature', '署名', 1)}${f('approverEmail', '簽核主管 Email（Rowland）')}${f('deploc', '預設出發地')}${f('boxUrl', 'Box 預設開啟的資料夾連結')}
     <button class="btn primary wide" id="s_save">儲存設定</button></div>
     <div class="card"><h3>我的簽名（申請表用）</h3><div id="sigprev" class="sigprev"></div>
     <label class="btn wide">⬆︎ 上傳簽名圖檔（白底黑字）<input type="file" id="sig" accept="image/*" hidden></label><p class="sub">簽名只存在這台裝置，不會放進 GitHub。</p></div>
