@@ -37,9 +37,14 @@ function tx(store, mode, fn) {
     const r = fn(s); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
   });
 }
-const getAll = s => tx(s, 'readonly', st => st.getAll());
-const get = (s, k) => tx(s, 'readonly', st => st.get(k));
-const put = (s, v, k) => tx(s, 'readwrite', st => k === undefined ? st.put(v) : st.put(v, k));
+// iPhone Safari 存在 IndexedDB 裡的 Blob/File 有時讀回來是壞的（顯示 ?），所以一律存成 ArrayBuffer
+const packB = async b => ({ __blob: 1, buf: await b.arrayBuffer(), type: b.type || '' });
+const unpackB = o => new Blob([o.buf], { type: o.type });
+async function pack(v) { if (v instanceof Blob) return packB(v); if (v && v.blob instanceof Blob) return { ...v, blob: await packB(v.blob) }; return v; }
+function unpack(v) { if (v && v.__blob) return unpackB(v); if (v && v.blob && v.blob.__blob) return { ...v, blob: unpackB(v.blob) }; return v; }
+const getAll = async s => (await tx(s, 'readonly', st => st.getAll())).map(unpack);
+const get = async (s, k) => unpack(await tx(s, 'readonly', st => st.get(k)));
+const put = async (s, v, k) => { const p = await pack(v); return tx(s, 'readwrite', st => k === undefined ? st.put(p) : st.put(p, k)); };
 const del = (s, k) => tx(s, 'readwrite', st => st.delete(k));
 async function itemsOf(rid) { return (await getAll('items')).filter(i => i.reportId === rid); }
 async function settings() { return { ...DEFAULT_SETTINGS, ...((await get('kv', 'settings')) || {}) }; }
@@ -86,8 +91,8 @@ async function renderReport(id) {
     ${its.map((i, k) => `<div class="card item" data-id="${i.id}">
       <div class="row"><span><span class="no">${Report.num2(k + 1)}</span> ${esc(i.desc)}</span><b>USD ${money(Report.usdOf(i))}</b></div>
       <div class="sub">${esc(i.date)} · ${CAT_ZH[i.cat]} · ${curLabel(i.cur)} ${Number(i.amount).toLocaleString('en-US')} · ${i.cur === 'USD' ? '' : i.pay === 'card' ? '刷卡' : '付現'}
-      · ${i.noReceipt ? '<span class="warn">無收據</span>' : (i.receipts || []).length ? `📎${i.receipts.length}` : '<span class="warn">缺收據</span>'}</div></div>`).join('')}
-    ${r.type === 'trip' ? `<div class="card"><b>出差申請表</b> <span class="sub">${r.signedForm ? '✅ 已上傳簽核版' : '尚未簽核'}</span>
+      · ${i.noReceipt ? '<span class="warn">無收據</span>' : (i.receipts || []).length ? `<span class="clip" data-id="${i.id}">📎${i.receipts.length} 查看</span>` : '<span class="warn">缺收據</span>'}</div></div>`).join('')}
+    ${r.type === 'trip' ? `<div class="card"><b>出差申請表</b> <span class="sub">${r.signedForm ? '✅ 已上傳簽核版 <span class="clip" id="viewSigned">查看</span>' : '尚未簽核'}</span>
       <button class="btn wide" id="form">📝 產生申請表（Word）</button>
       <button class="btn wide" id="sendForm">✍︎ 送 Rowland 簽核（Email／Slack）</button>
       <button class="btn wide" id="signDbx">✒︎ 用 Dropbox Sign 送簽</button>
@@ -102,10 +107,12 @@ async function renderReport(id) {
   $('#editRep').onclick = () => editReport(r);
   $('#add').onclick = () => editItem(r);
   document.querySelectorAll('.item').forEach(el => el.onclick = async () => editItem(r, await get('items', el.dataset.id)));
+  document.querySelectorAll('.clip').forEach(el => el.onclick = async e => { e.stopPropagation(); const it = await get('items', el.dataset.id); const fs = []; for (const f of it.receipts || []) { const x = await get('files', f); if (x) fs.push(x); } Viewer.open(fs, 0, it.desc); });
   $('#export').onclick = () => exportPack(r);
   if (r.type === 'trip') {
     $('#form').onclick = async () => shareFile(await makeForm(r), `Business Trip Approval Form ${r.title}`);
     $('#sendForm').onclick = () => sendForm(r);
+    if (r.signedForm) $('#viewSigned').onclick = async () => { const f = await get('files', r.signedForm); if (f) Viewer.open([f], 0, '出差申請表（簽核版）'); };
     $('#signDbx').onclick = () => sendDropboxSign(r);
     $('#signed').onchange = async e => { const f = e.target.files[0]; if (!f) return; const id = uid(); await put('files', { id, name: f.name, type: f.type, blob: f }); if (r.signedForm) await del('files', r.signedForm); r.signedForm = id; await put('reports', r); render(); };
   }
@@ -176,8 +183,10 @@ async function editItem(rep, it) {
     <div class="row gap">${isNew ? '' : '<button class="btn danger" id="m_del">刪除</button>'}<button class="btn" id="m_cancel">取消</button><button class="btn primary" id="m_ok">儲存</button></div>`);
   $('#f_cat').value = it.cat; $('#f_cur').value = it.cur; $('#f_pay').value = it.pay || 'card';
   const thumbs = () => {
-    $('#thumbs').innerHTML = files.map((f, k) => `<div class="th">${f.type === 'application/pdf' ? '<div class="pdf">PDF</div>' : `<img src="${URL.createObjectURL(f.blob)}">`}<button data-k="${k}">✕</button></div>`).join('');
-    $('#thumbs').querySelectorAll('button').forEach(b => b.onclick = () => { files.splice(+b.dataset.k, 1); thumbs(); });
+    $('#thumbs').innerHTML = files.map((f, k) => `<div class="th" data-v="${k}">${isPdf(f) ? '<div class="pdf">PDF</div>' : `<img src="${URL.createObjectURL(f.blob)}">`}<button data-k="${k}">✕</button></div>`).join('');
+    $('#thumbs').querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); if (!confirm('移除這張收據？')) return; files.splice(+b.dataset.k, 1); thumbs(); });
+    $('#thumbs').querySelectorAll('.th').forEach(t => t.onclick = () => Viewer.open(files, +t.dataset.v));
+    $('#thumbs').querySelectorAll('.th').forEach(t => { const f = files[+t.dataset.v]; if (isPdf(f)) Viewer.thumb(f, t.querySelector('.pdf')); });
   };
   thumbs();
   const sync = () => {
@@ -332,6 +341,48 @@ async function restore(file) {
   if (d.sigImage) await put('kv', await (await fetch(d.sigImage)).blob(), 'sigImage');
   alert('匯入完成'); go({ name: 'list' });
 }
+
+const isPdf = f => f && ((f.type || f.blob && f.blob.type) === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
+
+// ---------- 收據檢視（圖片可放大；PDF 逐頁顯示）----------
+const Viewer = (() => {
+  let list = [], idx = 0, title = '';
+  if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+  const box = () => { let d = document.getElementById('viewer'); if (!d) { d = document.createElement('div'); d.id = 'viewer'; document.body.appendChild(d); } return d; };
+  async function renderPdf(blob, host, width, maxPages) {
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+    const n = Math.min(pdf.numPages, maxPages || 99);
+    for (let p = 1; p <= n; p++) {
+      const page = await pdf.getPage(p), v0 = page.getViewport({ scale: 1 }), dpr = Math.min(2, window.devicePixelRatio || 1);
+      const vp = page.getViewport({ scale: width / v0.width * dpr }), c = document.createElement('canvas');
+      c.width = vp.width; c.height = vp.height; c.style.width = width + 'px';
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; host.appendChild(c);
+    }
+    return pdf.numPages;
+  }
+  async function show() {
+    const f = list[idx], d = box();
+    d.innerHTML = `<div class="scanbar"><button class="btn" id="v_x">關閉</button><b>${esc(title || '收據')} ${list.length > 1 ? `${idx + 1}／${list.length}` : ''}</b><button class="btn" id="v_sh">分享</button></div>
+      <div class="vbody" id="v_body"><p class="sub center">載入中…</p></div>
+      ${list.length > 1 ? '<div class="vnav"><button class="btn" id="v_prev">‹ 上一張</button><button class="btn" id="v_next">下一張 ›</button></div>' : ''}`;
+    d.classList.add('on');
+    document.getElementById('v_x').onclick = close;
+    document.getElementById('v_sh').onclick = async () => { const file = new File([f.blob], f.name || 'receipt', { type: f.blob.type || f.type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { } } else window.open(URL.createObjectURL(f.blob), '_blank'); };
+    if (list.length > 1) { document.getElementById('v_prev').onclick = () => { idx = (idx - 1 + list.length) % list.length; show(); };
+      document.getElementById('v_next').onclick = () => { idx = (idx + 1) % list.length; show(); }; }
+    const body = document.getElementById('v_body'), w = Math.min(window.innerWidth - 16, 900);
+    try {
+      if (isPdf(f)) { body.innerHTML = ''; const n = await renderPdf(f.blob, body, w); if (n > 1) body.insertAdjacentHTML('afterbegin', `<p class="sub center">共 ${n} 頁，往下捲動</p>`); }
+      else { const u = URL.createObjectURL(f.blob); body.innerHTML = `<img src="${u}" style="width:${w}px">`;
+        body.querySelector('img').onerror = () => body.innerHTML = '<p class="warn center">這張收據的檔案已損壞，無法顯示。請刪除後重新拍照或掃描。</p>'; }
+    } catch (e) { body.innerHTML = `<p class="warn center">無法顯示這個檔案（${esc(e.message || e)}）。可以按「分享」用其他 App 開啟。</p>`; }
+  }
+  function open(files, i, t) { if (!files.length) return alert('沒有收據'); list = files; idx = i || 0; title = t || ''; show(); }
+  function close() { const d = box(); d.classList.remove('on'); d.innerHTML = ''; }
+  async function thumb(f, el) { try { el.innerHTML = ''; await renderPdf(f.blob, el, 72, 1); el.style.background = '#fff'; } catch (e) { el.textContent = 'PDF'; } }
+  return { open, thumb };
+})();
 
 // ---------- modal ----------
 function modal(html) { $('#modal').innerHTML = `<div class="sheet">${html}</div>`; $('#modal').classList.add('on'); }
