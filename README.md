@@ -11,3 +11,7 @@
 - 「送 Rowland 簽核」用分享選單附檔寄 Email 或傳 Slack；簽好後上傳簽核版，輸出報銷包時會自動附上。
 - 簽名圖檔在「設定」上傳，只存在這台裝置。
 - Dropbox：分享選單 → Dropbox →「Wen Sheng Chao／報銷」。
+
+## v3
+- 記一筆 →「📄 掃描文件」：拍照後自動找收據邊緣（可拖四個角微調），自動拉正、提亮；可選文件（灰階）／黑白／彩色，多頁合成一個 PDF。
+- 出差報銷單 →「✒︎ 用 Dropbox Sign 送簽」：先把申請表存到 Dropbox「報銷／待簽」，再開 Dropbox Sign 選檔送給 Rowland（Email 和訊息已自動複製）。

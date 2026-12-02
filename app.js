@@ -90,6 +90,7 @@ async function renderReport(id) {
     ${r.type === 'trip' ? `<div class="card"><b>出差申請表</b> <span class="sub">${r.signedForm ? '✅ 已上傳簽核版' : '尚未簽核'}</span>
       <button class="btn wide" id="form">📝 產生申請表（Word）</button>
       <button class="btn wide" id="sendForm">✍︎ 送 Rowland 簽核（Email／Slack）</button>
+      <button class="btn wide" id="signDbx">✒︎ 用 Dropbox Sign 送簽</button>
       <label class="btn wide">⬆︎ 上傳簽核後的申請表<input type="file" id="signed" accept="application/pdf,image/*,.docx" hidden></label></div>` : ''}
     <button class="btn wide" id="export" ${its.length ? '' : 'disabled'}>⬇︎ 輸出報銷包（Excel＋收據＋電郵草稿）</button>
     <button class="btn wide" id="mail" ${its.length ? '' : 'disabled'}>✉︎ 開啟報銷電郵草稿</button>
@@ -105,6 +106,7 @@ async function renderReport(id) {
   if (r.type === 'trip') {
     $('#form').onclick = async () => shareFile(await makeForm(r), `Business Trip Approval Form ${r.title}`);
     $('#sendForm').onclick = () => sendForm(r);
+    $('#signDbx').onclick = () => sendDropboxSign(r);
     $('#signed').onchange = async e => { const f = e.target.files[0]; if (!f) return; const id = uid(); await put('files', { id, name: f.name, type: f.type, blob: f }); if (r.signedForm) await del('files', r.signedForm); r.signedForm = id; await put('reports', r); render(); };
   }
   $('#mail').onclick = () => openMail(r);
@@ -158,7 +160,7 @@ async function editItem(rep, it) {
   it = it || { id: uid(), reportId: rep.id, date: dflt, cat: 'Meals', cur: rep.lastCur || 'TWD', pay: 'card', receipts: [], order: Date.now() };
   let files = []; for (const f of it.receipts || []) { const x = await get('files', f); if (x) files.push(x); }
   modal(`<h3>${isNew ? '記一筆' : '編輯'}</h3>
-    <div class="row gap"><label class="grow">📷 收據（拍照／相簿／PDF，可多張）<input type="file" id="f_file" accept="image/*,application/pdf" multiple></label></div>
+    <label>📷 收據（可多張）</label><div class="row gap"><button class="btn grow" id="f_scan">📄 掃描文件</button><label class="btn grow">📎 照片／檔案<input type="file" id="f_file" accept="image/*,application/pdf" multiple hidden></label></div>
     <div id="thumbs" class="thumbs"></div>
     <label class="chk"><input type="checkbox" id="f_norec" ${it.noReceipt ? 'checked' : ''}> 沒有收據（備註會註明 No receipt）</label>
     <label>日期<input type="date" id="f_date" value="${esc(it.date)}"></label>
@@ -188,6 +190,7 @@ async function editItem(rep, it) {
     const u = Report.usdOf(tmp); $('#prev').textContent = u ? `≈ USD ${money(u)}` : '';
   };
   ['f_cur', 'f_pay', 'f_amt', 'f_usd', 'f_rate'].forEach(i => $('#' + i).oninput = sync); sync();
+  $('#f_scan').onclick = () => Scanner.open(f => { files.push({ id: uid(), name: f.name, type: f.type, blob: f }); $('#f_norec').checked = false; thumbs(); });
   $('#f_file').onchange = e => { for (const f of e.target.files) files.push({ id: uid(), name: f.name, type: f.type, blob: f }); thumbs(); e.target.value = ''; };
   $('#getRate').onclick = async () => {
     const d = $('#f_date').value, c = $('#f_cur').value.toLowerCase();
@@ -279,6 +282,17 @@ async function sendForm(r) {
   const body = `Hi Rowland,\n\nPlease find attached my business trip approval form (${r.title}) for your review and signature.\n\nThank you very much.\n\nBest regards,\n${st.name}`;
   const shared = await shareFile(await makeForm(r), `Business Trip Approval Form ${r.title}`, body);
   if (!shared) location.href = `mailto:${encodeURIComponent(st.approverEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body + '\n\n(請附上剛下載的申請表)')}`;
+}
+
+// Dropbox Sign：先把申請表存到 Dropbox「報銷／待簽」，再開 Dropbox Sign 選檔送給 Rowland
+async function sendDropboxSign(r) {
+  const st = await settings();
+  const msg = `Hi Rowland, please review and sign my business trip approval form (${r.title}). Thank you.`;
+  if (!confirm('步驟 1／2：接下來會開分享選單，請選「Dropbox」，存到「Wen Sheng Chao／報銷／待簽」。')) return;
+  await shareFile(await makeForm(r), `Business Trip Approval Form ${r.title}`);
+  try { await navigator.clipboard.writeText(`${st.approverEmail}\n${msg}`); } catch (e) { }
+  if (!confirm(`步驟 2／2：開啟 Dropbox Sign → 選「從 Dropbox 選檔」→ 找剛存的申請表 → 簽署人填 ${st.approverEmail}。\n（Rowland 的 Email 和訊息已複製，可直接貼上）\n\n也可以跟 Claude 說「幫我把待簽的申請表用 Dropbox Sign 送給 Rowland」，由 Claude 送出。`)) return;
+  window.open('https://app.hellosign.com/', '_blank');
 }
 
 // ---------- 設定、備份 ----------
